@@ -46,6 +46,7 @@ public final class Pipeline {
     private let ctx = CIContext(options: [.cacheIntermediates: false])
     private var pool: CVPixelBufferPool?
     private lazy var terminal = Terminal()
+    private lazy var backdrop = Backdrop()
 
     public init() {
         let a: [CFString: Any] = [
@@ -64,7 +65,7 @@ public final class Pipeline {
     public func render(jpeg: Data, adjust a: ImageAdjust, framing f: Framing, effect: Effect = .none) -> CVPixelBuffer? {
         guard let src = CIImage(data: jpeg), src.extent.width > 1, src.extent.height > 1, let out = buffer() else { return nil }
         let r = Crop.rect(source: src.extent.size, zoom: f.zoom, panX: f.panX, panY: f.panY)
-        var i = src.clampedToExtent()
+        var i = backdrop.blur(src, a.blur, using: ctx).clampedToExtent()
         if a.exposure != 0 { i = i.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: a.exposure]) }
         if a.warmth != 0 {
             i = i.applyingFilter("CITemperatureAndTint", parameters: [

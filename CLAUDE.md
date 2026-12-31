@@ -12,6 +12,7 @@ Design, measurements and camera commands: `docs/superpowers/specs/2026-12-30-eos
 - `Sources/EOSWebcamKit/Camera.swift`: session, live view loop, reconnect
 - `PTP.swift`: packing and parsing. `Properties.swift`: camera value names
 - `Pipeline.swift`: crop, adjust, scale. `AutoTune.swift`, `AutoUndo.swift`: the Auto button
+- `Backdrop.swift`: finds the person, blurs the room
 - `Terminal.swift`, `Pixels.swift`, `Away.swift`: text mode, 32-bit look, and the "Be right back" timing
 - `VirtualCamera.swift`: sends to OBS's device
 - `Sources/EOSWebcam`: SwiftUI app. `Model.swift` holds state; `Feed` runs off the main thread

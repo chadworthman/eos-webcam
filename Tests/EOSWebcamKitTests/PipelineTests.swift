@@ -68,6 +68,25 @@ final class PipelineTests: XCTestCase {
         func row(_ y: Int) -> UInt8 { (CVPixelBufferGetBaseAddress(b)! + y * CVPixelBufferGetBytesPerRow(b) + 3840).load(as: UInt8.self) }
         XCTAssertEqual([row(0), row(136), row(1079), row(943)], [0, 0, 0, 0]); XCTAssertGreaterThan(row(140), 110); XCTAssertGreaterThan(row(939), 110)
     }
+    func testBackdropKeepsThePersonAndTheirColourOutOfTheRoom() throws {
+        let all = CGRect(origin: .zero, size: src), body = CGRect(x: 360, y: 0, width: 240, height: 640)
+        func fill(_ r: CGFloat, _ g: CGFloat, _ rect: CGRect) -> CIImage { CIImage(color: CIColor(red: r, green: g, blue: 0)).cropped(to: rect) }
+        let scene = fill(1, 0, body).composited(over: fill(0, 1, all))
+        let mask = CIImage(color: .white).cropped(to: body).composited(over: CIImage(color: .black).cropped(to: all))
+        let out = Backdrop.blur(scene, 1, person: mask)
+        XCTAssertEqual(out.extent, all)
+        func at(_ x: Int) -> [UInt8] {
+            var p = [UInt8](repeating: 0, count: 4)
+            CIContext().render(out, toBitmap: &p, rowBytes: 4, bounds: CGRect(x: x, y: 320, width: 1, height: 1), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            return p
+        }
+        XCTAssertGreaterThan(at(480)[0], 245); XCTAssertLessThan(at(480)[1], 10)
+        XCTAssertGreaterThan(at(352)[1], 235); XCTAssertLessThan(at(352)[0], 25, "no red glow beside the person")
+    }
+    func testBlurWithNobodyInView() throws {
+        var a = ImageAdjust(); a.blur = 1
+        XCTAssertEqual(Double(centre(try XCTUnwrap(Pipeline().render(jpeg: jpeg(), adjust: a, framing: .init()))).g), 128, accuracy: 4)
+    }
     func testCorruptJPEG() {
         XCTAssertNil(Pipeline().render(jpeg: Data([0xFF, 0xD8, 1, 2]), adjust: .init(), framing: .init()))
         XCTAssertNil(Pipeline().render(jpeg: Data(), adjust: .init(), framing: .init()))

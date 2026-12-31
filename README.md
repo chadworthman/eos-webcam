@@ -9,7 +9,8 @@ Canon's EOS Webcam Utility Pro (2.3.70) is an Intel app, so it stops working whe
 - **Auto** looks at the picture and picks settings; **Undo** puts yours back
 - Exposure, contrast, saturation, warmth, sharpen, zoom and pan, live
 - Presets, continuous autofocus, automatic reconnect
-- **Cinematic** preset: 24 fps, film-style colour, widescreen bars
+- **Room blur**: keeps you sharp and blurs what is behind you, all on the Mac
+- **Cinematic** preset: 24 fps, film-style colour, blurred room, widescreen bars
 - **Focus pull**: drift out of focus and back, using the real lens (⌃⌥⌘F)
 - **Be right back**: blur out to a countdown, then come back into focus (⌃⌥⌘B)
 - **Terminal**: turn yourself into coloured text (⌃⌥⌘T)

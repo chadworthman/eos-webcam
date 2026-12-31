@@ -1,8 +1,8 @@
 import Foundation
 
-/// All zero means untouched. Exposure is in stops; the rest run -1...1 (sharpen and film 0...1).
+/// All zero means untouched. Exposure is in stops; the rest run -1...1 (sharpen, film and blur 0...1).
 public struct ImageAdjust: Codable, Equatable, Sendable {
-    public var exposure = 0.0, contrast = 0.0, saturation = 0.0, warmth = 0.0, sharpen = 0.0, film = 0.0
+    public var exposure = 0.0, contrast = 0.0, saturation = 0.0, warmth = 0.0, sharpen = 0.0, film = 0.0, blur = 0.0
     /// Saturation all the way down.
     public var isMono: Bool { saturation <= -0.99 }
     public init() {}
@@ -10,7 +10,7 @@ public struct ImageAdjust: Codable, Equatable, Sendable {
         let c = try d.container(keyedBy: CodingKeys.self)
         func v(_ k: CodingKeys) throws -> Double { try c.decodeIfPresent(Double.self, forKey: k) ?? 0 }
         exposure = try v(.exposure); contrast = try v(.contrast); saturation = try v(.saturation)
-        warmth = try v(.warmth); sharpen = try v(.sharpen); film = try v(.film)
+        warmth = try v(.warmth); sharpen = try v(.sharpen); film = try v(.film); blur = try v(.blur)
     }
 }
 
@@ -58,12 +58,12 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         return Preset(name: "Call", camera: c, adjust: .init(), framing: .init())
     }
 
-    /// Film motion (24 fps at 1/50), widest aperture, graded colour, widescreen. Keeps the user's exposure, sharpening and framing.
+    /// Film motion (24 fps at 1/50), widest aperture, graded colour, blurred background, widescreen. Keeps the user's exposure, sharpening and framing.
     public static func cinematic(allowed: [UInt32: [UInt32]], adjust: ImageAdjust, framing: Framing) -> Preset {
         var p = call(allowed: allowed); p.name = "Cinematic"
         p.camera[CameraProperty.shutter.rawValue] = 0x65
         p.adjust = adjust; p.framing = framing
-        p.adjust.film = 0.7; p.adjust.contrast = 0.1; p.adjust.saturation = -0.1; p.adjust.warmth = 0.05
+        p.adjust.film = 0.7; p.adjust.contrast = 0.1; p.adjust.saturation = -0.1; p.adjust.warmth = 0.05; p.adjust.blur = 0.5
         p.framing.rate = 24; p.framing.bars = true
         return p
     }

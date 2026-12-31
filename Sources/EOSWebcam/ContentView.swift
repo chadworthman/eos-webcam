@@ -84,7 +84,7 @@ struct Panel<C: View>: View {
     let title: String
     @ViewBuilder var content: C
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.caption.weight(.bold)).foregroundStyle(Color.accent)
             content
         }
@@ -155,6 +155,7 @@ struct ImagePanel: View {
             AdjustSlider(title: "Saturation", value: $model.adjust.saturation, range: -1...1)
             AdjustSlider(title: "Warmth", value: $model.adjust.warmth, range: -1...1)
             AdjustSlider(title: "Sharpen", value: $model.adjust.sharpen, range: 0...1, format: "%.2f")
+            AdjustSlider(title: "Room blur", value: $model.adjust.blur, range: 0...1, format: "%.2f")
             AdjustSlider(title: "Film", value: $model.adjust.film, range: 0...1, format: "%.2f")
         }
     }
