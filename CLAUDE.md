@@ -26,7 +26,7 @@ Design, measurements and camera commands: `docs/superpowers/specs/2026-12-30-eos
 - OBS is GPL. Read it for behaviour, don't copy its code.
 - New fields in `ImageAdjust` or `Framing` need a default in `init(from:)`, or saved settings are lost.
 
-- Terminal mode (⌃⌥⌘T) is a secret. Keep it out of the window, menu and README.
+- Terminal mode is always off at launch, so it never surprises anyone on a call.
 - A focus pull turns continuous autofocus off. `Camera.heldFocus` must always put it back, including after a reconnect.
 
 ## Gotchas

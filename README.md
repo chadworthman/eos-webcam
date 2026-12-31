@@ -11,6 +11,7 @@ Canon's EOS Webcam Utility Pro (2.3.70) is an Intel app, so it stops working whe
 - Presets, continuous autofocus, automatic reconnect
 - **Focus pull**: drift out of focus and back, using the real lens (⌃⌥⌘F)
 - **Be right back**: blur out to a countdown, then come back into focus (⌃⌥⌘B)
+- **Terminal**: turn yourself into coloured text (⌃⌥⌘T)
 
 ## Install
 

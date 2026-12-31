@@ -186,6 +186,11 @@ struct ScenePanel: View {
                         .fixedSize().disabled(model.pulling).help("Show a countdown until you're back (⌃⌥⌘B)")
                 }
             }
+            // A button-style toggle ignores the app's tint and turns blue.
+            Group {
+                if model.terminal { Button("Terminal") { model.terminal = false }.buttonStyle(.borderedProminent) }
+                else { Button("Terminal") { model.terminal = true } }
+            }.help("Turn the picture into text (⌃⌥⌘T)")
         }
     }
 }
