@@ -1,0 +1,52 @@
+import XCTest
+import CoreImage
+@testable import EOSWebcamKit
+
+final class PipelineTests: XCTestCase {
+    let src = CGSize(width: 960, height: 640)
+    func testCrop() {
+        XCTAssertEqual(Crop.rect(source: src, zoom: 1, panX: 0, panY: 0), CGRect(x: 0, y: 50, width: 960, height: 540))
+        XCTAssertEqual(Crop.rect(source: src, zoom: 2, panX: 0, panY: 0), CGRect(x: 240, y: 185, width: 480, height: 270))
+        XCTAssertEqual(Crop.rect(source: src, zoom: 2, panX: 5, panY: -5), CGRect(x: 480, y: 0, width: 480, height: 270))
+        XCTAssertEqual(Crop.rect(source: src, zoom: 0.2, panX: 0, panY: 0).width, 960)
+    }
+    func testDragMovesPictureWithPointer() {
+        let p = Crop.pan(from: CGPoint.zero, drag: CGSize(width: 0.25, height: 0), source: src, zoom: 2)
+        XCTAssertEqual(p.x, -0.5, accuracy: 0.001)
+        XCTAssertEqual(Crop.pan(from: .zero, drag: CGSize(width: 0.5, height: 0), source: src, zoom: 1).x, 0)
+        XCTAssertEqual(Crop.pan(from: .zero, drag: CGSize(width: -9, height: 0), source: src, zoom: 2).x, 1)
+    }
+    func testRateGate() {
+        for rate in [30, 24, 15] {
+            var g = RateGate(rate: rate); var n = 0
+            for i in 0..<300 { if g.admit(Double(i) / 30 + (i % 2 == 0 ? 0.003 : -0.003)) { n += 1 } }
+            XCTAssertEqual(Double(n) / 10, Double(rate), accuracy: 1)
+        }
+        var g = RateGate(rate: 15); XCTAssertTrue(g.admit(0)); XCTAssertTrue(g.admit(100)); XCTAssertFalse(g.admit(100.033))
+    }
+    func jpeg(_ v: CGFloat = 0.5) -> Data {
+        let i = CIImage(color: CIColor(red: v, green: v, blue: v)).cropped(to: CGRect(origin: .zero, size: src))
+        return CIContext().jpegRepresentation(of: i, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!
+    }
+    func centre(_ b: CVPixelBuffer) -> (b: Int, g: Int, r: Int) {
+        CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        let p = CVPixelBufferGetBaseAddress(b)!.assumingMemoryBound(to: UInt8.self) + 540 * CVPixelBufferGetBytesPerRow(b) + 960 * 4
+        return (Int(p[0]), Int(p[1]), Int(p[2]))
+    }
+    func testRenderNeutralAndSize() throws {
+        let b = try XCTUnwrap(Pipeline().render(jpeg: jpeg(), adjust: .init(), framing: .init()))
+        XCTAssertEqual(CVPixelBufferGetWidth(b), 1920); XCTAssertEqual(CVPixelBufferGetHeight(b), 1080)
+        let c = centre(b); for v in [c.r, c.g, c.b] { XCTAssertEqual(Double(v), 128, accuracy: 3) }
+    }
+    func testAdjustDirections() throws {
+        let p = Pipeline(); var w = ImageAdjust(); w.warmth = 0.5; var e = ImageAdjust(); e.exposure = 1
+        let warm = centre(try XCTUnwrap(p.render(jpeg: jpeg(), adjust: w, framing: .init())))
+        XCTAssertGreaterThan(warm.r, warm.b + 5)
+        XCTAssertGreaterThan(centre(try XCTUnwrap(p.render(jpeg: jpeg(), adjust: e, framing: .init()))).g, 160)
+    }
+    func testCorruptJPEG() {
+        XCTAssertNil(Pipeline().render(jpeg: Data([0xFF, 0xD8, 1, 2]), adjust: .init(), framing: .init()))
+        XCTAssertNil(Pipeline().render(jpeg: Data(), adjust: .init(), framing: .init()))
+    }
+    func testCard() { XCTAssertNotNil(Pipeline().card("Camera disconnected")) }
+}
