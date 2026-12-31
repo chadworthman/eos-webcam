@@ -35,6 +35,9 @@ public struct RateGate {
     }
 }
 
+/// A whole-picture restyle. Only one at a time.
+public enum Effect: Equatable, Sendable { case none, pixels, terminal(title: String, status: String) }
+
 public final class Pipeline {
     public static let width = 1920, height = 1080
     private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -56,7 +59,7 @@ public final class Pipeline {
         var b: CVPixelBuffer?; CVPixelBufferPoolCreatePixelBuffer(nil, pool, &b); return b
     }
 
-    public func render(jpeg: Data, adjust a: ImageAdjust, framing f: Framing, terminal label: (title: String, status: String)? = nil) -> CVPixelBuffer? {
+    public func render(jpeg: Data, adjust a: ImageAdjust, framing f: Framing, effect: Effect = .none) -> CVPixelBuffer? {
         guard let src = CIImage(data: jpeg), src.extent.width > 1, src.extent.height > 1, let out = buffer() else { return nil }
         let r = Crop.rect(source: src.extent.size, zoom: f.zoom, panX: f.panX, panY: f.panY)
         var i = src.clampedToExtent()
@@ -65,24 +68,39 @@ public final class Pipeline {
             i = i.applyingFilter("CITemperatureAndTint", parameters: [
                 "inputNeutral": CIVector(x: 6500 + a.warmth * 2500, y: 0), "inputTargetNeutral": CIVector(x: 6500, y: 0)])
         }
-        if a.contrast != 0 || a.saturation != 0 {
-            i = i.applyingFilter("CIColorControls", parameters: [kCIInputContrastKey: 1 + a.contrast * 0.4, kCIInputSaturationKey: 1 + a.saturation])
-        }
+        if a.saturation != 0 { i = i.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1 + a.saturation]) }
+        if a.contrast != 0 { i = Self.contrast(i, 1 + a.contrast * 0.4) }
         if a.sharpen > 0 { i = i.applyingFilter("CIUnsharpMask", parameters: [kCIInputRadiusKey: 1.5, kCIInputIntensityKey: a.sharpen * 1.5]) }
         i = i.cropped(to: r.insetBy(dx: -8, dy: -8)).transformed(by: CGAffineTransform(translationX: -r.minX, y: -r.minY))
-        if let label {
-            let C = Terminal.columns, R = Terminal.rows
+        // Shrinks to an exact grid and reads it back, for effects drawn by hand.
+        func grid(_ C: Int, _ R: Int) -> [UInt8] {
             let sy = Double(R) / r.height, sx = Double(C) / r.width
             let small = i.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: sy, kCIInputAspectRatioKey: sx / sy])
             var px = [UInt8](repeating: 0, count: C * R * 4)
             ctx.render(small, toBitmap: &px, rowBytes: C * 4, bounds: CGRect(x: 0, y: 0, width: C, height: R), format: .RGBA8, colorSpace: Self.sRGB)
-            terminal.draw(px, title: label.title, status: label.status, mono: a.isMono, into: out)
+            return px
+        }
+        switch effect {
+        case .none: break
+        case .pixels:
+            i = Self.contrast(i.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.4])
+                .applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: 0.4]), 1.08)
+            Pixels.draw(grid(Pixels.width, Pixels.height), into: out)
+            return out
+        case let .terminal(title, status):
+            terminal.draw(grid(Terminal.columns, Terminal.rows), title: title, status: status, mono: a.isMono, into: out)
             return out
         }
         i = i
             .applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: Double(Self.width) / r.width])
         ctx.render(i, to: out, bounds: CGRect(x: 0, y: 0, width: Self.width, height: Self.height), colorSpace: Self.sRGB)
         return out
+    }
+
+    /// Core Image works in linear light, where a small contrast boost turns shadows black. This works on tones as seen.
+    private static func contrast(_ i: CIImage, _ k: Double) -> CIImage {
+        i.applyingFilter("CILinearToSRGBToneCurve").applyingFilter("CIColorControls", parameters: [kCIInputContrastKey: k])
+            .applyingFilter("CISRGBToneCurveToLinear")
     }
 
     private func fill(_ i: CIImage) -> CVPixelBuffer? {

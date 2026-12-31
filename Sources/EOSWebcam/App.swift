@@ -24,6 +24,7 @@ struct MenuItems: View {
         Button("Focus Pull  ⌃⌥⌘F") { model.focusPull() }.disabled(!model.streaming || model.away)
         Button(model.away ? "I'm Back  ⌃⌥⌘B" : "Be Right Back  ⌃⌥⌘B") { model.away ? model.comeBack() : model.stepAway(minutes: 5) }
         Toggle("Terminal  ⌃⌥⌘T", isOn: $model.terminal)
+        Toggle("32-bit  ⌃⌥⌘P", isOn: $model.pixels)
         Button("Show Window") { openWindow(id: "main"); NSApp.activate() }
         Divider()
         Button("Quit") { NSApp.terminate(nil) }

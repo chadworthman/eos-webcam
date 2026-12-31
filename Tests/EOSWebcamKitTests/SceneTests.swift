@@ -23,14 +23,14 @@ final class SceneTests: XCTestCase {
     func mean(_ b: CVPixelBuffer) -> Double { AutoTune.brightness(CIImage(cvPixelBuffer: b), in: CGRect(x: 400, y: 300, width: 1000, height: 500)) ?? -1 }
     func testTerminalRender() throws {
         let p = Pipeline()
-        let bright = try XCTUnwrap(p.render(jpeg: jpeg(0.9), adjust: .init(), framing: .init(), terminal: ("R100", "24 fps")))
-        let dark = try XCTUnwrap(p.render(jpeg: jpeg(0), adjust: .init(), framing: .init(), terminal: ("R100", "24 fps")))
+        let bright = try XCTUnwrap(p.render(jpeg: jpeg(0.9), adjust: .init(), framing: .init(), effect: .terminal(title: "R100", status: "24 fps")))
+        let dark = try XCTUnwrap(p.render(jpeg: jpeg(0), adjust: .init(), framing: .init(), effect: .terminal(title: "R100", status: "24 fps")))
         XCTAssertEqual(CVPixelBufferGetWidth(bright), 1920)
         XCTAssertGreaterThan(mean(bright), mean(dark) + 0.2)
     }
     func testTerminalSpeed() throws {
-        let p = Pipeline(), j = jpeg(0.7); _ = p.render(jpeg: j, adjust: .init(), framing: .init(), terminal: ("R100", "x"))
-        let t = Date(); for _ in 0..<30 { _ = p.render(jpeg: j, adjust: .init(), framing: .init(), terminal: ("R100", "x")) }
+        let p = Pipeline(), j = jpeg(0.7); _ = p.render(jpeg: j, adjust: .init(), framing: .init(), effect: .terminal(title: "R100", status: "x"))
+        let t = Date(); for _ in 0..<30 { _ = p.render(jpeg: j, adjust: .init(), framing: .init(), effect: .terminal(title: "R100", status: "x")) }
         print(String(format: "SPEED terminal %.1f ms", -t.timeIntervalSinceNow * 1000 / 30))
     }
     func testCountdown() {
@@ -60,5 +60,22 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual(Terminal.gain(px(10)), 3); XCTAssertEqual(Terminal.gain(px(0)), 3)
         var lamp = px(100); for i in 0..<200 { lamp[i] = 255 }
         XCTAssertEqual(Terminal.gain(lamp), 2.35, accuracy: 0.01, "one small lamp shouldn't count")
+    }
+
+    func testPixelsAreBlocksOfFewColours() throws {
+        XCTAssertEqual(Pixels.shade(255, x: 2, y: 1), 255); XCTAssertEqual(Pixels.shade(0, x: 0, y: 0), 0)
+        XCTAssertNotEqual(Pixels.shade(127, x: 0, y: 0), Pixels.shade(127, x: 2, y: 1), "dithering mixes two shades")
+        for v in 0...255 { let s = Int(Pixels.shade(UInt8(v), x: 1, y: 0)); XCTAssertEqual(s % 17, 0) }
+        let grad = CIFilter(name: "CILinearGradient", parameters: ["inputPoint0": CIVector(x: 0, y: 0), "inputPoint1": CIVector(x: 960, y: 0),
+            "inputColor0": CIColor.black, "inputColor1": CIColor.white])!.outputImage!.cropped(to: CGRect(x: 0, y: 0, width: 960, height: 640))
+        let j = CIContext().jpegRepresentation(of: grad, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!
+        let b = try XCTUnwrap(Pipeline().render(jpeg: j, adjust: .init(), framing: .init(), effect: .pixels))
+        CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        let base = CVPixelBufferGetBaseAddress(b)!, rb = CVPixelBufferGetBytesPerRow(b)
+        func at(_ x: Int, _ y: Int) -> UInt32 { (base + y * rb + x * 4).load(as: UInt32.self) }
+        for (x, y) in [(0, 0), (600, 300), (1905, 1065)] {
+            for d in 0..<15 { XCTAssertEqual(at(x + d, y + 14), at(x, y)); XCTAssertEqual(at(x + 14, y + d), at(x, y)) }
+        }
+        XCTAssertLessThan(at(6, 540) & 255, 60); XCTAssertGreaterThan(at(1900, 540) & 255, 200)
     }
 }

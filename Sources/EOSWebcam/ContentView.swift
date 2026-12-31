@@ -172,6 +172,15 @@ struct FramePanel: View {
     }
 }
 
+/// A button-style toggle ignores the app's tint and turns blue, so this draws its own.
+struct EffectButton: View {
+    let title: String
+    @Binding var on: Bool
+    var body: some View {
+        if on { Button(title) { on = false }.buttonStyle(.borderedProminent) } else { Button(title) { on = true } }
+    }
+}
+
 struct ScenePanel: View {
     @EnvironmentObject var model: Model
     var body: some View {
@@ -186,11 +195,10 @@ struct ScenePanel: View {
                         .fixedSize().disabled(model.pulling).help("Show a countdown until you're back (⌃⌥⌘B)")
                 }
             }
-            // A button-style toggle ignores the app's tint and turns blue.
-            Group {
-                if model.terminal { Button("Terminal") { model.terminal = false }.buttonStyle(.borderedProminent) }
-                else { Button("Terminal") { model.terminal = true } }
-            }.help("Turn the picture into text (⌃⌥⌘T)")
+            HStack {
+                EffectButton(title: "Terminal", on: $model.terminal).help("Turn the picture into text (⌃⌥⌘T)")
+                EffectButton(title: "32-bit", on: $model.pixels).help("Look like a 90s console game (⌃⌥⌘P)")
+            }
         }
     }
 }

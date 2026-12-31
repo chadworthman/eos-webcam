@@ -15,7 +15,9 @@ import SwiftUI
     @Published var tooSlow = false
     @Published var notice: String?
     @Published var tuning = false
-    @Published var terminal = false { didSet { feed.terminal = terminal ? terminalLabel : nil } }
+    // One at a time: turning one on turns the other off.
+    @Published var terminal = false { didSet { if terminal, pixels { pixels = false }; shareEffect() } }
+    @Published var pixels = false { didSet { if pixels, terminal { terminal = false }; shareEffect() } }
     @Published private(set) var away = false
     @Published private(set) var beforeReset: Preset?
     @Published private(set) var pulling = false
@@ -38,6 +40,7 @@ import SwiftUI
         HotKeys.add(kVK_ANSI_F) { self.focusPull() }
         HotKeys.add(kVK_ANSI_B) { self.away ? self.comeBack() : self.stepAway(minutes: 5) }
         HotKeys.add(kVK_ANSI_T) { self.terminal.toggle() }
+        HotKeys.add(kVK_ANSI_P) { self.pixels.toggle() }
         camera.onFrame = { [feed] in feed.frame($0) }
         camera.onState = { s in Task { @MainActor in self.state = s; if case .streaming = s {} else { self.props = .init() } } }
         camera.onProperties = { p in Task { @MainActor in self.props = p } }
@@ -131,7 +134,7 @@ import SwiftUI
     /// Saved presets are kept. Undo is offered for 15 seconds.
     func reset() {
         let now = Preset(name: "", camera: cameraNow, adjust: adjust, framing: framing)
-        beforeReset = now; terminal = false
+        beforeReset = now; terminal = false; pixels = false
         applyOrLocal(.defaults(allowed: props.allowed))
         Task { try? await Task.sleep(for: .seconds(15)); if beforeReset == now { beforeReset = nil } }
     }
@@ -195,9 +198,11 @@ import SwiftUI
         }
     }
 
-    private var terminalLabel: (title: String, status: String) {
+    private func shareEffect() { feed.effect = terminal ? terminalEffect : pixels ? .pixels : .none }
+
+    private var terminalEffect: Effect {
         func v(_ p: CameraProperty) -> String { props.values[p.rawValue].map(p.label) ?? "-" }
-        return (stateText, "\(min(fps, framing.rate)) fps ─ \(v(.shutter)) ─ \(v(.aperture)) ─ ISO \(v(.iso))")
+        return .terminal(title: stateText, status: "\(min(fps, framing.rate)) fps ─ \(v(.shutter)) ─ \(v(.aperture)) ─ ISO \(v(.iso))")
     }
 
     // MARK: Running
@@ -242,7 +247,7 @@ import SwiftUI
         fps = feed.takeCount()
         slowSeconds = streaming && fps < 20 ? slowSeconds + 1 : 0
         tooSlow = slowSeconds >= 5
-        if terminal { feed.terminal = terminalLabel }
+        if terminal { shareEffect() }
         if live, ticks % 2 == 0 { connectOutput() }
     }
 
@@ -264,10 +269,10 @@ final class Feed: @unchecked Sendable {
     private var adjust = ImageAdjust(), framing = Framing(), gate = RateGate(rate: 30)
     private var count = 0, last = Date.distantPast, _live = false, _latest: Data?
     private var card: CVPixelBuffer?
-    private var _terminal: (title: String, status: String)?
+    private var _effect = Effect.none
     private var away: Away?, backdrop: CVPixelBuffer?, lastOut: CVPixelBuffer?, awayCard: (text: String, image: CVPixelBuffer)?
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
-    var terminal: (title: String, status: String)? { get { lock.withLock { _terminal } } set { lock.withLock { _terminal = newValue } } }
+    var effect: Effect { get { lock.withLock { _effect } } set { lock.withLock { _effect = newValue } } }
     private let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "card", qos: .userInitiated))
 
     var live: Bool { get { lock.withLock { _live } } set { lock.withLock { _live = newValue } } }
@@ -311,14 +316,14 @@ final class Feed: @unchecked Sendable {
     func takeCount() -> Int { lock.withLock { let c = count; count = 0; return c } }
 
     func frame(_ jpeg: Data) {
-        let go = lock.withLock { () -> (ImageAdjust, Framing, (title: String, status: String)?, Away?)? in
+        let go = lock.withLock { () -> (ImageAdjust, Framing, Effect, Away?)? in
             count += 1; last = Date(); _latest = jpeg
-            return gate.admit(ProcessInfo.processInfo.systemUptime) ? (adjust, framing, _terminal, away) : nil
+            return gate.admit(ProcessInfo.processInfo.systemUptime) ? (adjust, framing, _effect, away) : nil
         }
-        guard let (a, f, label, away) = go else { return }
+        guard let (a, f, effect, away) = go else { return }
         let now = Self.now, level = away?.level(now) ?? 0
         if level >= 1 { return } // The timer is showing the countdown.
-        guard var pb = pipeline.render(jpeg: jpeg, adjust: a, framing: f, terminal: label) else { return }
+        guard var pb = pipeline.render(jpeg: jpeg, adjust: a, framing: f, effect: effect) else { return }
         if away == nil { lock.withLock { lastOut = pb } }
         if let away, level > 0 {
             guard let c = countdown(away, now), let m = pipeline.mix(pb, c, level) else { return }

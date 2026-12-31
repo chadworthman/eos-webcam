@@ -44,6 +44,15 @@ final class PipelineTests: XCTestCase {
         XCTAssertGreaterThan(warm.r, warm.b + 5)
         XCTAssertGreaterThan(centre(try XCTUnwrap(p.render(jpeg: jpeg(), adjust: e, framing: .init()))).g, 160)
     }
+    func testContrastKeepsShadows() throws {
+        var a = ImageAdjust(); a.contrast = 0.5
+        let dark = centre(try XCTUnwrap(Pipeline().render(jpeg: jpeg(0.2), adjust: a, framing: .init()))).g
+        XCTAssertGreaterThan(dark, 25); XCTAssertLessThan(dark, 48)
+        XCTAssertGreaterThan(centre(try XCTUnwrap(Pipeline().render(jpeg: jpeg(0.8), adjust: a, framing: .init()))).g, 210)
+        // Dithering mixes shades, so judge an area rather than one pixel.
+        let b = try XCTUnwrap(Pipeline().render(jpeg: jpeg(0.13), adjust: .init(), framing: .init(), effect: .pixels))
+        XCTAssertGreaterThan(try XCTUnwrap(AutoTune.brightness(CIImage(cvPixelBuffer: b), in: CGRect(x: 600, y: 300, width: 600, height: 480))), 0.08)
+    }
     func testCorruptJPEG() {
         XCTAssertNil(Pipeline().render(jpeg: Data([0xFF, 0xD8, 1, 2]), adjust: .init(), framing: .init()))
         XCTAssertNil(Pipeline().render(jpeg: Data(), adjust: .init(), framing: .init()))
