@@ -114,6 +114,7 @@ Camera values the user sets stay set on quit; only session state is restored.
 - **Dim light:** frame rate wins, then brightness, then noise. A built-in "Call" preset sets 1/60, widest aperture and ISO auto. The app never changes exposure by itself.
 - **Auto (requested during the build):** a button sets 1/60, widest aperture, auto ISO, auto white balance and continuous focus. It then measures the largest face, or the centre, corrects the shutter (never slower than 1/30) and trims exposure by up to one stop. Undo restores what was there before.
 - **Scenes (requested during the build):** focus pull drives the lens 10 medium steps out and back (0x9155, step 2, 0x8000 for the return), about 0.65 s each way at a steady 30 fps. Be right back does the same, then fades to a countdown over a blurred still; nothing live is sent until the user returns. Terminal mode redraws the picture as text and is off at every launch.
+- **Cinematic preset:** 24 fps at 1/50, widest aperture, Film 0.7 (cool shadows, warm highlights, vignette) and 2.39:1 bars. Keeps the user's exposure, sharpening, zoom and pan. Undo for 15 seconds.
 - **Reset:** every control to its default, with Undo for 15 seconds. Saved presets are kept.
 - **Shutter menu:** speeds slower than 1/30 are hidden, as they can't deliver 30 fps.
 - **Delay:** drop frames rather than queue them. Target under 100 ms from scene to virtual camera. Above that, propose the mic stage.

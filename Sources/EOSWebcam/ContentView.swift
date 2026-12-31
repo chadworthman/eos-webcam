@@ -47,10 +47,11 @@ struct ContentView: View {
             }
             message
             Spacer(minLength: 0)
-            if model.beforeReset != nil { Button("Undo Reset") { model.undoReset() } }
+            if model.beforeChange != nil { Button("Undo") { model.undoChange() } }
             else { Button("Reset") { model.reset() }.help("Put every control back to its default") }
             Menu("Preset") {
                 Button("Call") { model.applyCall() }
+                Button("Cinematic") { model.applyCinematic() }
                 ForEach(model.presets) { p in Button(p.name) { model.apply(p) } }
                 Divider()
                 Button("Save Current…") { naming = true }
@@ -154,6 +155,7 @@ struct ImagePanel: View {
             AdjustSlider(title: "Saturation", value: $model.adjust.saturation, range: -1...1)
             AdjustSlider(title: "Warmth", value: $model.adjust.warmth, range: -1...1)
             AdjustSlider(title: "Sharpen", value: $model.adjust.sharpen, range: 0...1, format: "%.2f")
+            AdjustSlider(title: "Film", value: $model.adjust.film, range: 0...1, format: "%.2f")
         }
     }
 }
@@ -167,7 +169,10 @@ struct FramePanel: View {
                 Picker("Rate", selection: $model.framing.rate) { ForEach([30, 24, 15], id: \.self) { Text("\($0)").tag($0) } }
                     .pickerStyle(.segmented).labelsHidden()
             }
-            Toggle("Mirror preview", isOn: $model.framing.mirrorPreview).help("Callers always see you unmirrored")
+            HStack(spacing: 14) {
+                Toggle("Mirror preview", isOn: $model.framing.mirrorPreview).help("Callers always see you unmirrored")
+                Toggle("Bars", isOn: $model.framing.bars).help("Widescreen, 2.39:1")
+            }
         }
     }
 }

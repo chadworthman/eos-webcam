@@ -19,7 +19,7 @@ import SwiftUI
     @Published var terminal = false { didSet { if terminal, pixels { pixels = false }; shareEffect() } }
     @Published var pixels = false { didSet { if pixels, terminal { terminal = false }; shareEffect() } }
     @Published private(set) var away = false
-    @Published private(set) var beforeReset: Preset?
+    @Published private(set) var beforeChange: Preset?
     @Published private(set) var pulling = false
     @Published private(set) var undo = AutoUndo()
 
@@ -133,14 +133,19 @@ import SwiftUI
 
     /// Saved presets are kept. Undo is offered for 15 seconds.
     func reset() {
-        let now = Preset(name: "", camera: cameraNow, adjust: adjust, framing: framing)
-        beforeReset = now; terminal = false; pixels = false
-        applyOrLocal(.defaults(allowed: props.allowed))
-        Task { try? await Task.sleep(for: .seconds(15)); if beforeReset == now { beforeReset = nil } }
+        change(to: .defaults(allowed: props.allowed))
     }
-    func undoReset() {
-        guard let p = beforeReset else { return }
-        beforeReset = nil; applyOrLocal(p)
+    func applyCinematic() { change(to: .cinematic(allowed: props.allowed, adjust: adjust, framing: framing)) }
+
+    private func change(to p: Preset) {
+        let now = Preset(name: "", camera: cameraNow, adjust: adjust, framing: framing)
+        beforeChange = now; terminal = false; pixels = false
+        applyOrLocal(p)
+        Task { try? await Task.sleep(for: .seconds(15)); if beforeChange == now { beforeChange = nil } }
+    }
+    func undoChange() {
+        guard let p = beforeChange else { return }
+        beforeChange = nil; applyOrLocal(p)
     }
     /// With no camera, or with its controls locked, there's only the Mac side to change.
     private func applyOrLocal(_ p: Preset) {

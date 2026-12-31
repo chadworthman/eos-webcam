@@ -53,6 +53,21 @@ final class PipelineTests: XCTestCase {
         let b = try XCTUnwrap(Pipeline().render(jpeg: jpeg(0.13), adjust: .init(), framing: .init(), effect: .pixels))
         XCTAssertGreaterThan(try XCTUnwrap(AutoTune.brightness(CIImage(cvPixelBuffer: b), in: CGRect(x: 600, y: 300, width: 600, height: 480))), 0.08)
     }
+    func testFilmCoolsShadowsAndWarmsHighlights() throws {
+        var a = ImageAdjust(); a.film = 1
+        func see(_ v: CGFloat) throws -> (b: Int, g: Int, r: Int) { centre(try XCTUnwrap(Pipeline().render(jpeg: jpeg(v), adjust: a, framing: .init()))) }
+        let dark = try see(0.25), mid = try see(0.5), bright = try see(0.78)
+        XCTAssertGreaterThan(dark.b, dark.r + 10); XCTAssertGreaterThan(bright.r, bright.b + 10)
+        XCTAssertLessThan(abs(mid.r - mid.b), 6)
+        a.saturation = -1; let mono = try see(0.25); XCTAssertLessThan(abs(mono.r - mono.b), 4)
+    }
+    func testBarsLeaveWidescreen() throws {
+        var f = Framing(); f.bars = true
+        let b = try XCTUnwrap(Pipeline().render(jpeg: jpeg(), adjust: .init(), framing: f))
+        CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        func row(_ y: Int) -> UInt8 { (CVPixelBufferGetBaseAddress(b)! + y * CVPixelBufferGetBytesPerRow(b) + 3840).load(as: UInt8.self) }
+        XCTAssertEqual([row(0), row(136), row(1079), row(943)], [0, 0, 0, 0]); XCTAssertGreaterThan(row(140), 110); XCTAssertGreaterThan(row(939), 110)
+    }
     func testCorruptJPEG() {
         XCTAssertNil(Pipeline().render(jpeg: Data([0xFF, 0xD8, 1, 2]), adjust: .init(), framing: .init()))
         XCTAssertNil(Pipeline().render(jpeg: Data(), adjust: .init(), framing: .init()))

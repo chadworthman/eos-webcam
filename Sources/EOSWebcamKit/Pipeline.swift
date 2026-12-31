@@ -40,6 +40,8 @@ public enum Effect: Equatable, Sendable { case none, pixels, terminal(title: Str
 
 public final class Pipeline {
     public static let width = 1920, height = 1080
+    /// Leaves a 2.39:1 picture.
+    static let barHeight = 138
     private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
     private let ctx = CIContext(options: [.cacheIntermediates: false])
     private var pool: CVPixelBufferPool?
@@ -70,6 +72,7 @@ public final class Pipeline {
         }
         if a.saturation != 0 { i = i.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1 + a.saturation]) }
         if a.contrast != 0 { i = Self.contrast(i, 1 + a.contrast * 0.4) }
+        if a.film > 0, !a.isMono { i = Self.grade(i, a.film) }
         if a.sharpen > 0 { i = i.applyingFilter("CIUnsharpMask", parameters: [kCIInputRadiusKey: 1.5, kCIInputIntensityKey: a.sharpen * 1.5]) }
         i = i.cropped(to: r.insetBy(dx: -8, dy: -8)).transformed(by: CGAffineTransform(translationX: -r.minX, y: -r.minY))
         // Shrinks to an exact grid and reads it back, for effects drawn by hand.
@@ -93,6 +96,12 @@ public final class Pipeline {
         }
         i = i
             .applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: Double(Self.width) / r.width])
+        let full = CGRect(x: 0, y: 0, width: Self.width, height: Self.height)
+        if a.film > 0 {
+            i = i.cropped(to: full).applyingFilter("CIVignetteEffect", parameters: [
+                kCIInputCenterKey: CIVector(x: full.midX, y: full.midY), kCIInputRadiusKey: 1000, kCIInputIntensityKey: a.film * 0.7, "inputFalloff": 0.6])
+        }
+        if f.bars { i = i.cropped(to: full.insetBy(dx: 0, dy: Double(Self.barHeight))).composited(over: CIImage(color: .black).cropped(to: full)) }
         ctx.render(i, to: out, bounds: CGRect(x: 0, y: 0, width: Self.width, height: Self.height), colorSpace: Self.sRGB)
         return out
     }
@@ -101,6 +110,14 @@ public final class Pipeline {
     private static func contrast(_ i: CIImage, _ k: Double) -> CIImage {
         i.applyingFilter("CILinearToSRGBToneCurve").applyingFilter("CIColorControls", parameters: [kCIInputContrastKey: k])
             .applyingFilter("CISRGBToneCurveToLinear")
+    }
+
+    /// Cools shadows and warms highlights. Black, mid-grey and white stay neutral.
+    private static func grade(_ i: CIImage, _ amount: Double) -> CIImage {
+        func curve(_ k: Double) -> CIVector { CIVector(x: 0, y: 1 - 2 * k, z: 6 * k, w: -4 * k) }
+        return i.applyingFilter("CILinearToSRGBToneCurve").applyingFilter("CIColorPolynomial", parameters: [
+            "inputRedCoefficients": curve(0.28 * amount), "inputGreenCoefficients": curve(0.04 * amount),
+            "inputBlueCoefficients": curve(-0.28 * amount)]).applyingFilter("CISRGBToneCurveToLinear")
     }
 
     private func fill(_ i: CIImage) -> CVPixelBuffer? {

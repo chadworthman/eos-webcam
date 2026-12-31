@@ -1,8 +1,8 @@
 import Foundation
 
-/// All zero means untouched. Exposure is in stops; the rest run -1...1 (sharpen 0...1).
+/// All zero means untouched. Exposure is in stops; the rest run -1...1 (sharpen and film 0...1).
 public struct ImageAdjust: Codable, Equatable, Sendable {
-    public var exposure = 0.0, contrast = 0.0, saturation = 0.0, warmth = 0.0, sharpen = 0.0
+    public var exposure = 0.0, contrast = 0.0, saturation = 0.0, warmth = 0.0, sharpen = 0.0, film = 0.0
     /// Saturation all the way down.
     public var isMono: Bool { saturation <= -0.99 }
     public init() {}
@@ -10,13 +10,13 @@ public struct ImageAdjust: Codable, Equatable, Sendable {
         let c = try d.container(keyedBy: CodingKeys.self)
         func v(_ k: CodingKeys) throws -> Double { try c.decodeIfPresent(Double.self, forKey: k) ?? 0 }
         exposure = try v(.exposure); contrast = try v(.contrast); saturation = try v(.saturation)
-        warmth = try v(.warmth); sharpen = try v(.sharpen)
+        warmth = try v(.warmth); sharpen = try v(.sharpen); film = try v(.film)
     }
 }
 
 /// Pan runs -1...1 across whatever room the crop leaves.
 public struct Framing: Codable, Equatable, Sendable {
-    public var zoom = 1.0, panX = 0.0, panY = 0.0, mirrorPreview = true, rate = 30
+    public var zoom = 1.0, panX = 0.0, panY = 0.0, mirrorPreview = true, rate = 30, bars = false
     public init() {}
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -25,6 +25,7 @@ public struct Framing: Codable, Equatable, Sendable {
         panY = try c.decodeIfPresent(Double.self, forKey: .panY) ?? 0
         mirrorPreview = try c.decodeIfPresent(Bool.self, forKey: .mirrorPreview) ?? true
         rate = try c.decodeIfPresent(Int.self, forKey: .rate) ?? 30
+        bars = try c.decodeIfPresent(Bool.self, forKey: .bars) ?? false
     }
 }
 
@@ -55,6 +56,16 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         var c: [UInt32: UInt32] = [0xD102: 0x68, 0xD103: 0, 0xD1C9: 1]
         c[0xD101] = allowed[0xD101]?.min()
         return Preset(name: "Call", camera: c, adjust: .init(), framing: .init())
+    }
+
+    /// Film motion (24 fps at 1/50), widest aperture, graded colour, widescreen. Keeps the user's exposure, sharpening and framing.
+    public static func cinematic(allowed: [UInt32: [UInt32]], adjust: ImageAdjust, framing: Framing) -> Preset {
+        var p = call(allowed: allowed); p.name = "Cinematic"
+        p.camera[CameraProperty.shutter.rawValue] = 0x65
+        p.adjust = adjust; p.framing = framing
+        p.adjust.film = 0.7; p.adjust.contrast = 0.1; p.adjust.saturation = -0.1; p.adjust.warmth = 0.05
+        p.framing.rate = 24; p.framing.bars = true
+        return p
     }
 
     /// Everything back to standard: the Call settings, plus auto white balance and picture style.

@@ -35,6 +35,13 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(d.camera, [0xD101: 0x2B, 0xD102: 0x68, 0xD103: 0, 0xD109: 0, 0xD110: 0x87, 0xD1C9: 1])
         XCTAssertEqual(d.adjust, ImageAdjust()); XCTAssertEqual(d.framing, Framing())
     }
+    func testCinematicKeepsYourExposureAndFraming() {
+        var a = ImageAdjust(); a.exposure = 1; var f = Framing(); f.zoom = 1.5; f.mirrorPreview = false
+        let c = Preset.cinematic(allowed: [0xD101: [0x2B]], adjust: a, framing: f)
+        XCTAssertEqual(c.camera, [0xD101: 0x2B, 0xD102: 0x65, 0xD103: 0, 0xD1C9: 1])
+        XCTAssertEqual(c.adjust.exposure, 1); XCTAssertEqual(c.framing.zoom, 1.5); XCTAssertFalse(c.framing.mirrorPreview)
+        XCTAssertEqual(c.framing.rate, 24); XCTAssertTrue(c.framing.bars); XCTAssertGreaterThan(c.adjust.film, 0)
+    }
     func testStoreRoundTrip() {
         let name = "eos-test-\(UUID())"; let d = UserDefaults(suiteName: name)!; defer { d.removePersistentDomain(forName: name) }
         var a = ImageAdjust(); a.warmth = 0.3; var f = Framing(); f.zoom = 2; f.rate = 24
