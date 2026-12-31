@@ -53,4 +53,6 @@ swift test
 EOS_HARDWARE=1 swift test --filter HardwareTests   # changes and restores every control; quit the app first
 ```
 
-Not affiliated with Canon or OBS.
+## License
+
+[MIT](LICENSE). Not affiliated with Canon or OBS.
