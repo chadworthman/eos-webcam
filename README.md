@@ -9,6 +9,8 @@ Canon's EOS Webcam Utility Pro (2.3.70) is an Intel app, so it stops working whe
 - **Auto** looks at the picture and picks settings; **Undo** puts yours back
 - Exposure, contrast, saturation, warmth, sharpen, zoom and pan, live
 - Presets, continuous autofocus, automatic reconnect
+- **Focus pull**: drift out of focus and back, using the real lens (⌃⌥⌘F)
+- **Be right back**: blur out to a countdown, then come back into focus (⌃⌥⌘B)
 
 ## Install
 
@@ -23,6 +25,8 @@ Needs macOS 15 or later and Xcode. Built and tested on macOS 27 with an M2 Pro.
 1. Turn the camera's Wi-Fi off, connect USB, and set the dial to **M**.
 2. Open EOS Webcam and press **Auto**.
 3. In your call app, pick **OBS Virtual Camera**.
+
+The hotkeys work while your call app is in front. **Reset** puts every control back to its default. For black and white, turn Saturation all the way down.
 
 Closing the window keeps LIVE running. Look for the camera icon in the menu bar.
 

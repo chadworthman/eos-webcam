@@ -3,6 +3,8 @@ import Foundation
 /// All zero means untouched. Exposure is in stops; the rest run -1...1 (sharpen 0...1).
 public struct ImageAdjust: Codable, Equatable, Sendable {
     public var exposure = 0.0, contrast = 0.0, saturation = 0.0, warmth = 0.0, sharpen = 0.0
+    /// Saturation all the way down.
+    public var isMono: Bool { saturation <= -0.99 }
     public init() {}
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -53,6 +55,13 @@ public struct Preset: Codable, Equatable, Identifiable, Sendable {
         var c: [UInt32: UInt32] = [0xD102: 0x68, 0xD103: 0, 0xD1C9: 1]
         c[0xD101] = allowed[0xD101]?.min()
         return Preset(name: "Call", camera: c, adjust: .init(), framing: .init())
+    }
+
+    /// Everything back to standard: the Call settings, plus auto white balance and picture style.
+    public static func defaults(allowed: [UInt32: [UInt32]]) -> Preset {
+        var p = call(allowed: allowed); p.name = "Default"
+        p.camera[CameraProperty.whiteBalance.rawValue] = 0; p.camera[CameraProperty.style.rawValue] = 0x87
+        return p
     }
 }
 

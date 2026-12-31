@@ -30,6 +30,11 @@ final class SettingsTests: XCTestCase {
         let c = Preset.call(allowed: [0xD101: [0x2B, 0x30]]).camera
         XCTAssertEqual(c, [0xD101: 0x2B, 0xD102: 0x68, 0xD103: 0, 0xD1C9: 1])
     }
+    func testDefaultsCoverEveryControl() {
+        let d = Preset.defaults(allowed: [0xD101: [0x2B, 0x30]])
+        XCTAssertEqual(d.camera, [0xD101: 0x2B, 0xD102: 0x68, 0xD103: 0, 0xD109: 0, 0xD110: 0x87, 0xD1C9: 1])
+        XCTAssertEqual(d.adjust, ImageAdjust()); XCTAssertEqual(d.framing, Framing())
+    }
     func testStoreRoundTrip() {
         let name = "eos-test-\(UUID())"; let d = UserDefaults(suiteName: name)!; defer { d.removePersistentDomain(forName: name) }
         var a = ImageAdjust(); a.warmth = 0.3; var f = Framing(); f.zoom = 2; f.rate = 24

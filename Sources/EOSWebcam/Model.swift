@@ -1,4 +1,5 @@
 import AVFoundation
+import Carbon.HIToolbox
 import EOSWebcamKit
 import SwiftUI
 
@@ -14,6 +15,10 @@ import SwiftUI
     @Published var tooSlow = false
     @Published var notice: String?
     @Published var tuning = false
+    @Published var terminal = false { didSet { feed.terminal = terminal ? terminalLabel : nil } }
+    @Published private(set) var away = false
+    @Published private(set) var beforeReset: Preset?
+    @Published private(set) var pulling = false
     @Published private(set) var undo = AutoUndo()
 
     let previewLayer = AVSampleBufferDisplayLayer()
@@ -30,6 +35,9 @@ import SwiftUI
         previewLayer.videoGravity = .resizeAspect
         feed.renderer = previewLayer.sampleBufferRenderer
         share()
+        HotKeys.add(kVK_ANSI_F) { self.focusPull() }
+        HotKeys.add(kVK_ANSI_B) { self.away ? self.comeBack() : self.stepAway(minutes: 5) }
+        HotKeys.add(kVK_ANSI_T) { self.terminal.toggle() }
         camera.onFrame = { [feed] in feed.frame($0) }
         camera.onState = { s in Task { @MainActor in self.state = s; if case .streaming = s {} else { self.props = .init() } } }
         camera.onProperties = { p in Task { @MainActor in self.props = p } }
@@ -69,7 +77,7 @@ import SwiftUI
     }
     /// Sets the camera for a call, checks the result, then corrects shutter and brightness.
     func autoTune() {
-        guard streaming, !tuning else { return }
+        guard streaming, !tuning, !pulling, !away else { return }
         tuning = true
         Task {
             defer { tuning = false }
@@ -120,17 +128,76 @@ import SwiftUI
         apply(p)
     }
 
+    /// Saved presets are kept. Undo is offered for 15 seconds.
+    func reset() {
+        let now = Preset(name: "", camera: cameraNow, adjust: adjust, framing: framing)
+        beforeReset = now; terminal = false
+        applyOrLocal(.defaults(allowed: props.allowed))
+        Task { try? await Task.sleep(for: .seconds(15)); if beforeReset == now { beforeReset = nil } }
+    }
+    func undoReset() {
+        guard let p = beforeReset else { return }
+        beforeReset = nil; applyOrLocal(p)
+    }
+    /// With no camera, or with its controls locked, there's only the Mac side to change.
+    private func applyOrLocal(_ p: Preset) {
+        var p = p; if !streaming || locked { p.camera = [:] }
+        apply(p)
+    }
+    private var cameraNow: [UInt32: UInt32] {
+        Dictionary(uniqueKeysWithValues: CameraProperty.allCases.compactMap { p in props.values[p.rawValue].map { (p.rawValue, $0) } })
+    }
+
     func savePreset(_ name: String) {
         let n = name.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { return }
-        let cam = Dictionary(uniqueKeysWithValues: CameraProperty.allCases.compactMap { p in props.values[p.rawValue].map { (p.rawValue, $0) } })
         presets.removeAll { $0.name == n }
-        presets.append(Preset(name: n, camera: cam, adjust: adjust, framing: framing)); store.presets = presets
+        presets.append(Preset(name: n, camera: cameraNow, adjust: adjust, framing: framing)); store.presets = presets
     }
     func deletePreset(_ p: Preset) { presets.removeAll { $0.name == p.name }; store.presets = presets }
 
     private func show(_ s: String) {
         notice = s
         Task { try? await Task.sleep(for: .seconds(4)); if notice == s { notice = nil } }
+    }
+
+    // MARK: Scenes
+
+    func focusPull() {
+        guard streaming, !pulling, !away, !tuning else { return }
+        pulling = true
+        Task {
+            defer { pulling = false }
+            guard await camera.pullFocus(out: true) else { show("Couldn't move the lens"); return }
+            try? await Task.sleep(for: .seconds(0.5))
+            _ = await camera.pullFocus(out: false)
+        }
+    }
+
+    /// Blurs with the lens, then fades to a countdown. Callers see nothing live until `comeBack`.
+    func stepAway(minutes: Int) {
+        guard !away, !pulling, !tuning else { return }
+        away = true; pulling = true
+        Task {
+            defer { pulling = false }
+            _ = await camera.pullFocus(out: true)
+            feed.stepAway(seconds: Double(minutes) * 60)
+        }
+    }
+
+    func comeBack() {
+        guard away, !pulling else { return }
+        pulling = true
+        Task {
+            defer { pulling = false; away = false }
+            feed.comeBack()
+            try? await Task.sleep(for: .seconds(0.5))
+            _ = await camera.pullFocus(out: false)
+        }
+    }
+
+    private var terminalLabel: (title: String, status: String) {
+        func v(_ p: CameraProperty) -> String { props.values[p.rawValue].map(p.label) ?? "-" }
+        return (stateText, "\(min(fps, framing.rate)) fps ─ \(v(.shutter)) ─ \(v(.aperture)) ─ ISO \(v(.iso))")
     }
 
     // MARK: Running
@@ -175,6 +242,7 @@ import SwiftUI
         fps = feed.takeCount()
         slowSeconds = streaming && fps < 20 ? slowSeconds + 1 : 0
         tooSlow = slowSeconds >= 5
+        if terminal { feed.terminal = terminalLabel }
         if live, ticks % 2 == 0 { connectOutput() }
     }
 
@@ -196,6 +264,10 @@ final class Feed: @unchecked Sendable {
     private var adjust = ImageAdjust(), framing = Framing(), gate = RateGate(rate: 30)
     private var count = 0, last = Date.distantPast, _live = false, _latest: Data?
     private var card: CVPixelBuffer?
+    private var _terminal: (title: String, status: String)?
+    private var away: Away?, backdrop: CVPixelBuffer?, lastOut: CVPixelBuffer?, awayCard: (text: String, image: CVPixelBuffer)?
+    private static var now: Double { ProcessInfo.processInfo.systemUptime }
+    var terminal: (title: String, status: String)? { get { lock.withLock { _terminal } } set { lock.withLock { _terminal = newValue } } }
     private let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "card", qos: .userInitiated))
 
     var live: Bool { get { lock.withLock { _live } } set { lock.withLock { _live = newValue } } }
@@ -207,6 +279,12 @@ final class Feed: @unchecked Sendable {
         timer.schedule(deadline: .now() + 2, repeating: 0.2)
         timer.setEventHandler { [weak self] in
             guard let self, let card = self.card else { return }
+            let now = Self.now
+            if let a = self.lock.withLock({ self.away }) {
+                if a.finished(now) || a.leaving.map({ now - $0 > 1 }) == true { self.lock.withLock { self.away = nil; self.backdrop = nil } }
+                else if a.level(now) >= 1, let c = self.countdown(a, now) { self.show(c) }
+                return
+            }
             if self.lock.withLock({ self._live && -self.last.timeIntervalSinceNow > 2 }) { self.output.send(card) }
         }
         timer.resume()
@@ -215,14 +293,41 @@ final class Feed: @unchecked Sendable {
     func update(_ a: ImageAdjust, _ f: Framing) {
         lock.withLock { adjust = a; if f.rate != framing.rate { gate = RateGate(rate: f.rate) }; framing = f }
     }
+    func stepAway(seconds: Double) {
+        lock.withLock { backdrop = lastOut; away = Away(start: Self.now, until: Self.now + seconds); awayCard = nil }
+    }
+    func comeBack() { lock.withLock { away?.leaving = Self.now } }
+
+    /// Redrawn only when the text changes.
+    private func countdown(_ a: Away, _ now: Double) -> CVPixelBuffer? {
+        let text = Away.countdown(a.until - now)
+        let (old, behind) = lock.withLock { (awayCard, backdrop) }
+        if let old, old.text == text { return old.image }
+        guard let c = pipeline.awayCard(behind: behind, text: text) else { return nil }
+        lock.withLock { awayCard = (text, c) }
+        return c
+    }
+
     func takeCount() -> Int { lock.withLock { let c = count; count = 0; return c } }
 
     func frame(_ jpeg: Data) {
-        let go = lock.withLock { () -> (ImageAdjust, Framing, Bool)? in
+        let go = lock.withLock { () -> (ImageAdjust, Framing, (title: String, status: String)?, Away?)? in
             count += 1; last = Date(); _latest = jpeg
-            return gate.admit(ProcessInfo.processInfo.systemUptime) ? (adjust, framing, _live) : nil
+            return gate.admit(ProcessInfo.processInfo.systemUptime) ? (adjust, framing, _terminal, away) : nil
         }
-        guard let (a, f, live) = go, let pb = pipeline.render(jpeg: jpeg, adjust: a, framing: f) else { return }
+        guard let (a, f, label, away) = go else { return }
+        let now = Self.now, level = away?.level(now) ?? 0
+        if level >= 1 { return } // The timer is showing the countdown.
+        guard var pb = pipeline.render(jpeg: jpeg, adjust: a, framing: f, terminal: label) else { return }
+        if away == nil { lock.withLock { lastOut = pb } }
+        if let away, level > 0 {
+            guard let c = countdown(away, now), let m = pipeline.mix(pb, c, level) else { return }
+            pb = m
+        }
+        show(pb)
+    }
+
+    private func show(_ pb: CVPixelBuffer) {
         if live { output.send(pb) }
         guard let renderer, let s = sampleBuffer(pb) else { return }
         if renderer.status == .failed { renderer.flush() }

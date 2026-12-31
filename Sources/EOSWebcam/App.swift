@@ -9,7 +9,7 @@ import SwiftUI
         Window("EOS Webcam", id: "main") {
             ContentView().environmentObject(model).onAppear { delegate.model = model }
         }
-        .defaultSize(width: 1080, height: 620)
+        .defaultSize(width: 1120, height: 770)
         MenuBarExtra("EOS Webcam", systemImage: model.live ? "camera.fill" : "camera") { MenuItems().environmentObject(model) }
     }
 }
@@ -21,6 +21,8 @@ struct MenuItems: View {
         Text(model.streaming ? "\(model.stateText)  \(model.fps) fps" : model.stateText)
         Toggle("Live", isOn: $model.live)
         Button("Focus Now") { model.focusNow() }.disabled(!model.streaming)
+        Button("Focus Pull  ⌃⌥⌘F") { model.focusPull() }.disabled(!model.streaming || model.away)
+        Button(model.away ? "I'm Back  ⌃⌥⌘B" : "Be Right Back  ⌃⌥⌘B") { model.away ? model.comeBack() : model.stepAway(minutes: 5) }
         Button("Show Window") { openWindow(id: "main"); NSApp.activate() }
         Divider()
         Button("Quit") { NSApp.terminate(nil) }

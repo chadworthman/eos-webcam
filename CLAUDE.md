@@ -12,6 +12,7 @@ Design, measurements and camera commands: `docs/superpowers/specs/2026-12-30-eos
 - `Sources/EOSWebcamKit/Camera.swift`: session, live view loop, reconnect
 - `PTP.swift`: packing and parsing. `Properties.swift`: camera value names
 - `Pipeline.swift`: crop, adjust, scale. `AutoTune.swift`, `AutoUndo.swift`: the Auto button
+- `Terminal.swift`, `Away.swift`: text mode and the "Be right back" timing
 - `VirtualCamera.swift`: sends to OBS's device
 - `Sources/EOSWebcam`: SwiftUI app. `Model.swift` holds state; `Feed` runs off the main thread
 
@@ -24,6 +25,9 @@ Design, measurements and camera commands: `docs/superpowers/specs/2026-12-30-eos
 - CoreMediaIO calls can block. Keep them off the main thread.
 - OBS is GPL. Read it for behaviour, don't copy its code.
 - New fields in `ImageAdjust` or `Framing` need a default in `init(from:)`, or saved settings are lost.
+
+- Terminal mode (⌃⌥⌘T) is a secret. Keep it out of the window, menu and README.
+- A focus pull turns continuous autofocus off. `Camera.heldFocus` must always put it back, including after a reconnect.
 
 ## Gotchas
 - ISO, shutter and the rest report empty lists unless the dial is on M (or a mode that allows them).

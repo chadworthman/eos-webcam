@@ -24,7 +24,8 @@ public final class Camera: NSObject, @unchecked Sendable {
     public var onState: (State) -> Void = { _ in }
     public var onProperties: (Properties) -> Void = { _ in }
 
-    private enum Request { case write(UInt32, UInt32, CheckedContinuation<Bool, Never>), focus(CheckedContinuation<Bool, Never>) }
+    private enum Request { case write(UInt32, UInt32, CheckedContinuation<Bool, Never>), focus(CheckedContinuation<Bool, Never>)
+        case pull(Bool, CheckedContinuation<Bool, Never>) }
     private static let canon = 0x04A9, evfOutput: UInt32 = 0xD1B0
 
     // Main thread only.
@@ -40,7 +41,11 @@ public final class Camera: NSObject, @unchecked Sendable {
     private var requests = [Request]()
     private var pending: Reply?
 
+    // Loop task only.
     private var tid: UInt32 = 0
+    /// The focus setting to put back after a focus pull. Kept across reconnects.
+    private var heldFocus: UInt32?
+    static let pullSteps = 10, pullStep: UInt32 = 2, pullGap = 0.06
 
     // MARK: Control
 
@@ -74,6 +79,9 @@ public final class Camera: NSObject, @unchecked Sendable {
     }
 
     public func focusNow() async -> Bool { await submit { .focus($0) } }
+
+    /// Drives the real lens out of focus, or back in. Video keeps running meanwhile.
+    public func pullFocus(out: Bool) async -> Bool { await submit { .pull(out, $0) } }
 
     private func submit(_ make: (CheckedContinuation<Bool, Never>) -> Request) async -> Bool {
         await withCheckedContinuation { k in
@@ -173,25 +181,29 @@ public final class Camera: NSObject, @unchecked Sendable {
 
     /// Returns what went wrong, if it never got as far as streaming.
     private func run(_ d: ICCameraDevice) async -> String? {
-        var props = Properties()
+        var props = Properties(), told = Properties()
         func poll() async {
             let (code, data) = await complete(d, 0x9116)
             guard code == PTP.ok else { return }
-            let old = props; props.apply(PTP.events(data))
-            if props != old { onProperties(props) }
+            props.apply(PTP.events(data))
+            // During a focus pull, report the user's own focus setting, not the temporary one.
+            var now = props
+            if let heldFocus { now.values[CameraProperty.autofocus.rawValue] = heldFocus }
+            if now != told { told = now; onProperties(now) }
         }
 
         guard await complete(d, 0x9114, [1]).0 == PTP.ok, await complete(d, 0x9115, [1]).0 == PTP.ok else {
             return "The camera is busy. Quit other camera apps."
         }
         await poll()
+        await releaseFocus(d)
         // Off first, in case an earlier run ended without tidying up.
         _ = await set(d, Self.evfOutput, 1)
         var error: String?
         if await set(d, Self.evfOutput, 2) {
             lock.withLock { accepting = true }
             onState(.streaming(d.name ?? "Camera"))
-            await stream(d, poll)
+            await stream(d, { props.values[CameraProperty.autofocus.rawValue] }, poll)
         } else {
             error = "The camera refused live view."
         }
@@ -199,27 +211,56 @@ public final class Camera: NSObject, @unchecked Sendable {
         let left = lock.withLock { accepting = false; let r = requests; requests = []; return r }
         for case let .write(_, _, k) in left { k.resume(returning: false) }
         for case let .focus(k) in left { k.resume(returning: false) }
+        for case let .pull(_, k) in left { k.resume(returning: false) }
+        await releaseFocus(d)
         _ = await set(d, Self.evfOutput, 1)
         _ = await complete(d, 0x9115, [0])
         _ = await complete(d, 0x9114, [0])
         return error
     }
 
-    private func stream(_ d: ICCameraDevice, _ poll: () async -> Void) async {
+    private func releaseFocus(_ d: ICCameraDevice) async {
+        if let f = heldFocus, await set(d, CameraProperty.autofocus.rawValue, f) { heldFocus = nil }
+    }
+
+    private func stream(_ d: ICCameraDevice, _ focusSetting: () -> UInt32?, _ poll: () async -> Void) async {
         var first = true
+        var pull: (left: Int, out: Bool, next: Date, k: CheckedContinuation<Bool, Never>)?
+        defer { pull?.k.resume(returning: false) }
         var lastFrame = Date(), lastPoll = Date.distantPast, lastAwake = Date.distantPast
         while isWanted, !isBroken {
             while let r = lock.withLock({ requests.isEmpty ? nil : requests.removeFirst() }) {
                 switch r {
+                case let .write(p, v, k) where p == CameraProperty.autofocus.rawValue && heldFocus != nil:
+                    heldFocus = v // Takes effect when the pull ends.
+                    k.resume(returning: true)
                 case let .write(p, v, k): k.resume(returning: await set(d, p, v))
                 case let .focus(k):
                     k.resume(returning: await complete(d, 0x9154).0 == PTP.ok)
                     _ = await complete(d, 0x9160)
+                case let .pull(out, k):
+                    // Out needs autofocus off, or the camera fights it. Already there: nothing to do.
+                    guard pull == nil, out == (heldFocus == nil) else { k.resume(returning: false); break }
+                    if out {
+                        guard let now = focusSetting(), await set(d, CameraProperty.autofocus.rawValue, 0) else { k.resume(returning: false); break }
+                        heldFocus = now
+                    }
+                    pull = (Self.pullSteps, out, Date(), k)
                 }
                 lastPoll = .distantPast
             }
             if -lastPoll.timeIntervalSinceNow > 0.5 { lastPoll = Date(); await poll() }
             if -lastAwake.timeIntervalSinceNow > 20 { lastAwake = Date(); _ = await complete(d, 0x911D) }
+
+            if let p = pull, p.next <= Date() {
+                _ = await complete(d, 0x9155, [Self.pullStep | (p.out ? 0 : 0x8000)])
+                pull = (p.left - 1, p.out, Date().addingTimeInterval(Self.pullGap), p.k)
+                if p.left <= 1 {
+                    pull = nil
+                    if !p.out { await releaseFocus(d) }
+                    p.k.resume(returning: true)
+                }
+            }
 
             let (code, data) = await complete(d, 0x9153, [0x200000, 0, 0])
             if code == PTP.ok, let jpeg = PTP.jpeg(data) {

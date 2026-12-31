@@ -49,4 +49,12 @@ final class PipelineTests: XCTestCase {
         XCTAssertNil(Pipeline().render(jpeg: Data(), adjust: .init(), framing: .init()))
     }
     func testCard() { XCTAssertNotNil(Pipeline().card("Camera disconnected")) }
+
+    func testSaturationDownIsMonochrome() throws {
+        let red = CIContext().jpegRepresentation(of: CIImage(color: CIColor(red: 0.8, green: 0.3, blue: 0.2)).cropped(to: CGRect(origin: .zero, size: src)),
+                                                 colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!
+        var a = ImageAdjust(); XCTAssertFalse(a.isMono); a.saturation = -1; XCTAssertTrue(a.isMono)
+        let m = centre(try XCTUnwrap(Pipeline().render(jpeg: red, adjust: a, framing: .init())))
+        XCTAssertLessThan(max(m.r, m.g, m.b) - min(m.r, m.g, m.b), 4)
+    }
 }

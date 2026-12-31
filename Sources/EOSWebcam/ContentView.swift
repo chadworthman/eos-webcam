@@ -22,7 +22,7 @@ struct ContentView: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 PreviewPane().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.stage)
-                ScrollView { VStack(spacing: 10) { CameraPanel(); ImagePanel(); FramePanel() }.padding(10) }
+                ScrollView { VStack(spacing: 10) { CameraPanel(); ImagePanel(); FramePanel(); ScenePanel() }.padding(10) }
                     .frame(width: 270)
             }
             status
@@ -47,6 +47,8 @@ struct ContentView: View {
             }
             message
             Spacer(minLength: 0)
+            if model.beforeReset != nil { Button("Undo Reset") { model.undoReset() } }
+            else { Button("Reset") { model.reset() }.help("Put every control back to its default") }
             Menu("Preset") {
                 Button("Call") { model.applyCall() }
                 ForEach(model.presets) { p in Button(p.name) { model.apply(p) } }
@@ -170,19 +172,39 @@ struct FramePanel: View {
     }
 }
 
+struct ScenePanel: View {
+    @EnvironmentObject var model: Model
+    var body: some View {
+        Panel(title: "SCENE") {
+            HStack {
+                Button("Focus pull") { model.focusPull() }.disabled(!model.streaming || model.away || model.pulling)
+                    .help("Blur out and back with the real lens (⌃⌥⌘F)")
+                if model.away {
+                    Button("I'm back") { model.comeBack() }.buttonStyle(.borderedProminent).disabled(model.pulling)
+                } else {
+                    Menu("Away") { ForEach([2, 5, 10, 15], id: \.self) { m in Button("\(m) minutes") { model.stepAway(minutes: m) } } }
+                        .fixedSize().disabled(model.pulling).help("Show a countdown until you're back (⌃⌥⌘B)")
+                }
+            }
+        }
+    }
+}
+
 struct PreviewPane: View {
     @EnvironmentObject var model: Model
+    /// Text would read backwards, so it isn't mirrored.
+    private var mirrored: Bool { model.framing.mirrorPreview && !model.terminal && !model.away }
     @State private var start: CGPoint?
     var body: some View {
         ZStack {
             GeometryReader { g in
                 LayerView(layer: model.previewLayer)
-                    .scaleEffect(x: model.framing.mirrorPreview ? -1 : 1)
+                    .scaleEffect(x: mirrored ? -1 : 1)
                     .contentShape(Rectangle())
                     .gesture(DragGesture().onChanged { d in
                         let from = start ?? CGPoint(x: model.framing.panX, y: model.framing.panY); start = from
                         let w = min(g.size.width, g.size.height * 16 / 9), h = w * 9 / 16
-                        let dx = d.translation.width / w * (model.framing.mirrorPreview ? -1 : 1)
+                        let dx = d.translation.width / w * (mirrored ? -1 : 1)
                         let p = Crop.pan(from: from, drag: CGSize(width: dx, height: -d.translation.height / h),
                                          source: CGSize(width: 960, height: 640), zoom: model.framing.zoom)
                         var f = model.framing; f.panX = p.x; f.panY = p.y; model.framing = f
